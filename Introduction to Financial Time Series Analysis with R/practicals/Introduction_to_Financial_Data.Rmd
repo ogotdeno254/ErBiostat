@@ -1,0 +1,407 @@
+---
+title: "Practical 1: Working with Financial Data in R"
+subtitle: "Introduction to Financial Time Series Analysis"
+author: "STA 2420 Short Course"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    number_sections: true
+    df_print: paged
+    code_folding: show
+  pdf_document:
+    toc: true
+    number_sections: true
+---
+
+```{css, echo=FALSE}
+body {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+h1, h2, h3 {
+  font-weight: 700;
+}
+
+.main-container {
+  max-width: 1100px;
+}
+
+.insight {
+  border-left: 5px solid #2C3E50;
+  background: #F7F9FB;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.insight strong {
+  color: #2C3E50;
+}
+
+.exercise {
+  border-left: 5px solid #18BC9C;
+  background: #F4FFFC;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.warning {
+  border-left: 5px solid #E74C3C;
+  background: #FFF7F6;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+code {
+  border-radius: 4px;
+}
+
+pre {
+  border-radius: 8px;
+}
+```
+
+# Practical Overview
+
+In this practical, you will learn how to obtain, inspect, visualise, and summarise financial time series data using R.
+
+Financial time series analysis usually begins with asset prices, but most modelling is carried out using returns. This practical introduces that workflow using Apple Inc. stock data.
+
+# Learning Outcomes
+
+By the end of this practical, you should be able to:
+
+1. Install and load financial data analysis packages in R.
+2. Download stock price data from Yahoo Finance.
+3. Extract adjusted closing prices.
+4. Plot financial price series.
+5. Compute simple and log returns.
+6. Visualise return series.
+7. Compute basic descriptive statistics.
+8. Interpret mean return, volatility, minimum return and maximum return.
+
+# Required Packages
+
+Run this section only if the packages are not already installed.
+
+```{r install-packages, eval=FALSE}
+install.packages("quantmod")
+install.packages("PerformanceAnalytics")
+install.packages("tidyverse")
+install.packages("moments")
+```
+
+Load the packages.
+
+```{r load-packages, message=FALSE, warning=FALSE}
+library(quantmod)
+library(PerformanceAnalytics)
+library(tidyverse)
+library(moments)
+```
+
+# Downloading Financial Data
+
+We shall download daily Apple stock data from Yahoo Finance.
+
+```{r download-data}
+getSymbols("AAPL", from = "2020-01-01", to = "2024-12-31")
+```
+
+View the first few rows.
+
+```{r inspect-data}
+head(AAPL)
+```
+
+View the last few rows.
+
+```{r inspect-tail}
+tail(AAPL)
+```
+
+# Understanding the Data Columns
+
+The downloaded dataset contains:
+
+- Open price
+- High price
+- Low price
+- Close price
+- Volume traded
+- Adjusted closing price
+
+The adjusted closing price is usually preferred because it accounts for stock splits and dividends.
+
+```{r adjusted-prices}
+aapl_prices <- Ad(AAPL)
+head(aapl_prices)
+```
+
+# Plotting the Price Series
+
+```{r plot-price-series, fig.width=9, fig.height=5}
+plot(aapl_prices,
+     main = "Apple Adjusted Closing Prices",
+     ylab = "Adjusted closing price",
+     xlab = "Date")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The price plot shows the evolution of Apple's adjusted closing price over time. Financial price series commonly display visible trends, long swings and changing levels. This is why raw prices are often difficult to model directly using standard stationary time series models.
+
+The main point is that prices usually describe the **level** of the asset, while financial modelling usually requires the **change** in value from one period to the next.
+
+</div>
+
+# Calculating Returns
+
+Financial modelling is commonly done using returns rather than raw prices.
+
+## Simple Returns
+
+The simple return is:
+
+\[
+R_t = \frac{P_t - P_{t-1}}{P_{t-1}}
+\]
+
+```{r simple-returns}
+aapl_simple_returns <- dailyReturn(aapl_prices, type = "arithmetic")
+head(aapl_simple_returns)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The simple return measures the proportional change in price from one trading day to the next. For example, a value of `0.02` means a 2% daily gain, while a value of `-0.015` means a 1.5% daily loss.
+
+</div>
+
+## Log Returns
+
+The log return is:
+
+\[
+r_t = \log\left(\frac{P_t}{P_{t-1}}\right)
+\]
+
+```{r log-returns}
+aapl_log_returns <- dailyReturn(aapl_prices, type = "log")
+head(aapl_log_returns)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Log returns are widely used in financial time series because they are mathematically convenient. They can be added over time, which makes them useful for multi-period return calculations and many statistical models.
+
+For small daily changes, simple returns and log returns are usually very close.
+
+</div>
+
+# Plotting Returns
+
+```{r plot-simple-returns, fig.width=9, fig.height=5}
+plot(aapl_simple_returns,
+     main = "Apple Daily Simple Returns",
+     ylab = "Simple return",
+     xlab = "Date")
+```
+
+```{r plot-log-returns, fig.width=9, fig.height=5}
+plot(aapl_log_returns,
+     main = "Apple Daily Log Returns",
+     ylab = "Log return",
+     xlab = "Date")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Compared with the price plot, the return plots fluctuate around a relatively stable central value, usually close to zero. This is typical of financial return series.
+
+The return plot may also show clusters of large positive and negative movements. Such clustering indicates that market volatility is not constant over time. Periods of turbulence are followed by further turbulence, while calm periods tend to be followed by calm periods.
+
+</div>
+
+# Descriptive Statistics
+
+Convert returns to a numeric vector.
+
+```{r numeric-vector}
+returns_vector <- as.numeric(aapl_log_returns)
+returns_vector <- na.omit(returns_vector)
+```
+
+Compute basic statistics.
+
+```{r descriptive-statistics}
+mean_return <- mean(returns_vector)
+volatility <- sd(returns_vector)
+minimum_return <- min(returns_vector)
+maximum_return <- max(returns_vector)
+skewness_return <- skewness(returns_vector)
+kurtosis_return <- kurtosis(returns_vector)
+
+mean_return
+volatility
+minimum_return
+maximum_return
+skewness_return
+kurtosis_return
+```
+
+Create a clean summary table.
+
+```{r summary-table}
+summary_table <- data.frame(
+  Statistic = c("Mean daily log return",
+                "Daily volatility",
+                "Minimum daily return",
+                "Maximum daily return",
+                "Skewness",
+                "Kurtosis"),
+  Value = c(mean_return,
+            volatility,
+            minimum_return,
+            maximum_return,
+            skewness_return,
+            kurtosis_return)
+)
+
+summary_table
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The mean daily log return measures the average daily growth rate of the asset over the sample period. It is usually small because daily returns are measured over very short intervals.
+
+The standard deviation of returns is a simple measure of daily volatility. A larger standard deviation means the asset experiences larger day-to-day movements.
+
+The minimum and maximum returns identify the largest observed daily loss and gain. These values are important because financial risk is often driven by extreme observations rather than average behaviour.
+
+Skewness describes asymmetry. Negative skewness suggests that large negative returns are more pronounced than large positive returns. Kurtosis measures tail thickness. If kurtosis is greater than 3, the return distribution has heavier tails than the normal distribution.
+
+</div>
+
+# Annualised Measures
+
+Assuming approximately 252 trading days in a year:
+
+\[
+\text{Annualised Mean} = 252 \times \bar{r}
+\]
+
+\[
+\text{Annualised Volatility} = \sqrt{252} \times \sigma
+\]
+
+```{r annualised-measures}
+annualised_mean <- 252 * mean_return
+annualised_volatility <- sqrt(252) * volatility
+
+annualised_mean
+annualised_volatility
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Annualisation converts daily return and volatility measures into annual equivalents. The annualised mean approximates the average yearly return implied by the daily mean. The annualised volatility approximates the yearly risk level implied by daily volatility.
+
+The square-root-of-time rule is used for volatility because variance scales approximately linearly with time under simplifying assumptions.
+
+</div>
+
+# Histogram of Returns
+
+```{r histogram-returns, fig.width=8, fig.height=5}
+hist(returns_vector,
+     breaks = 40,
+     main = "Histogram of Apple Daily Log Returns",
+     xlab = "Daily log return")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The histogram shows the empirical distribution of daily log returns. Financial returns are often centered near zero but may have long tails. If the histogram shows many extreme observations relative to a bell-shaped normal curve, this suggests heavy-tailed behaviour.
+
+Heavy tails matter because they imply that very large losses or gains occur more frequently than a normal model would predict.
+
+</div>
+
+# Comparing Prices and Returns
+
+```{r price-return-comparison, fig.width=9, fig.height=6}
+par(mfrow = c(2, 1))
+
+plot(aapl_prices,
+     main = "Apple Adjusted Closing Prices",
+     ylab = "Price",
+     xlab = "Date")
+
+plot(aapl_log_returns,
+     main = "Apple Daily Log Returns",
+     ylab = "Log return",
+     xlab = "Date")
+
+par(mfrow = c(1, 1))
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The comparison highlights the central transformation in financial time series analysis. Prices usually move in levels and may display trends, while returns measure relative changes and are more suitable for modelling.
+
+This is why the practical workflow usually begins with prices but quickly transforms them into returns.
+
+</div>
+
+# Practical Exercise
+
+Repeat the full analysis for Microsoft using ticker symbol `MSFT`.
+
+Your tasks:
+
+1. Download Microsoft data from 2020 to 2024.
+2. Extract adjusted closing prices.
+3. Plot the price series.
+4. Compute log returns.
+5. Plot log returns.
+6. Compute descriptive statistics.
+7. Compare Microsoft with Apple.
+
+```{r microsoft-exercise, eval=FALSE}
+getSymbols("MSFT", from = "2020-01-01", to = "2024-12-31")
+
+msft_prices <- Ad(MSFT)
+msft_log_returns <- dailyReturn(msft_prices, type = "log")
+
+plot(msft_prices,
+     main = "Microsoft Adjusted Closing Prices")
+
+plot(msft_log_returns,
+     main = "Microsoft Daily Log Returns")
+
+msft_vector <- na.omit(as.numeric(msft_log_returns))
+
+mean(msft_vector)
+sd(msft_vector)
+min(msft_vector)
+max(msft_vector)
+skewness(msft_vector)
+kurtosis(msft_vector)
+```
+
+# Mini Report Task
+
+Compare Apple with one other asset and write a short paragraph discussing average return, volatility, extreme losses, extreme gains and whether returns appear more stable than prices.
+
+# Key Takeaways
+
+In this practical, you have learned that:
+
+- Financial data can be downloaded directly into R.
+- Prices are useful for visual inspection but are often non-stationary.
+- Returns are preferred for modelling because they are more stable.
+- Volatility can be approximated using the standard deviation of returns.
+- Return distributions may show skewness, excess kurtosis and extreme observations.

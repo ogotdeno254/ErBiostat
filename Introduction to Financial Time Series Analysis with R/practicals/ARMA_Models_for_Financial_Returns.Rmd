@@ -1,0 +1,493 @@
+---
+title: "Practical 04: ARMA Models for Financial Returns"
+subtitle: "Introduction to Financial Time Series Analysis"
+author: "STA 2420 Short Course"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    number_sections: true
+    df_print: paged
+    code_folding: show
+  pdf_document:
+    toc: true
+    number_sections: true
+---
+
+```{css, echo=FALSE}
+body {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+h1, h2, h3 {
+  font-weight: 700;
+}
+
+.main-container {
+  max-width: 1100px;
+}
+
+.insight {
+  border-left: 5px solid #2C3E50;
+  background: #F7F9FB;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.insight strong {
+  color: #2C3E50;
+}
+
+.exercise {
+  border-left: 5px solid #18BC9C;
+  background: #F4FFFC;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.warning {
+  border-left: 5px solid #E74C3C;
+  background: #FFF7F6;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+code {
+  border-radius: 4px;
+}
+
+pre {
+  border-radius: 8px;
+}
+```
+
+# Introduction
+
+This practical introduces autoregressive (AR), moving average (MA), and ARMA models using financial return series.
+
+The main purpose is to show how ARMA models describe the **conditional mean** of a financial return series. Later practicals will show why modelling the mean alone is usually not enough for financial data.
+
+# Learning Outcomes
+
+By the end of this practical you should be able to:
+
+1. Explain white noise processes.
+2. Explain random walk models.
+3. Interpret ACF and PACF plots.
+4. Fit AR, MA and ARMA models.
+5. Compare competing models using AIC and BIC.
+6. Produce forecasts.
+7. Perform residual diagnostics.
+8. Explain why ARMA models are limited for financial volatility.
+
+# Required Packages
+
+```{r load-packages, message=FALSE, warning=FALSE}
+library(quantmod)
+library(forecast)
+library(tseries)
+```
+
+# Part A: White Noise
+
+Generate a white noise series.
+
+```{r white-noise}
+set.seed(123)
+wn <- rnorm(500)
+plot.ts(wn, main = "White Noise Process")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The white noise process fluctuates randomly around zero. It has no trend, no systematic pattern and no predictable structure.
+
+In time series modelling, residuals from a good fitted model should ideally resemble white noise. This means the model has captured the systematic structure in the data.
+
+</div>
+
+## ACF of White Noise
+
+```{r acf-white-noise}
+acf(wn)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Most autocorrelation spikes should lie within the confidence bands. This indicates that the observations are approximately uncorrelated across time.
+
+A white noise series therefore has little or no memory.
+
+</div>
+
+# Part B: Random Walk
+
+```{r random-walk}
+rw <- cumsum(rnorm(500))
+plot.ts(rw, main = "Random Walk")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The random walk series tends to wander over time and does not return quickly to a fixed mean. This is a classic example of a non-stationary process.
+
+Financial asset prices are often compared to random walks because price changes are driven by new information.
+
+</div>
+
+## First Difference
+
+```{r differenced-random-walk}
+diff_rw <- diff(rw)
+plot.ts(diff_rw, main = "Differenced Random Walk")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> After differencing, the random walk becomes much more stable and resembles white noise. This mirrors a key financial idea: prices may be non-stationary, but returns or price changes are often more stable.
+
+</div>
+
+# Part C: Simulated AR(1)
+
+The AR(1) model is:
+
+\[
+X_t = 0.7X_{t-1}+\epsilon_t
+\]
+
+```{r ar1-simulation}
+ar1 <- arima.sim(n = 500, model = list(ar = 0.7))
+plot.ts(ar1, main = "AR(1) Process")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The AR(1) process shows persistence. A positive value tends to be followed by another positive value, and a negative value tends to be followed by another negative value.
+
+The coefficient 0.7 measures the strength of dependence on the previous observation.
+
+</div>
+
+## ACF
+
+```{r acf-ar1}
+acf(ar1)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ACF gradually decays. This is typical of an autoregressive process because shocks persist through time but gradually weaken.
+
+</div>
+
+## PACF
+
+```{r pacf-ar1}
+pacf(ar1)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The PACF usually cuts off after lag 1 for an AR(1) process. This is because, after controlling for lag 1, additional lags do not add much direct explanatory power.
+
+Key identification rule:
+
+- AR(p): PACF cuts off after lag p.
+- AR(p): ACF tails off gradually.
+
+</div>
+
+# Part D: Simulated MA(1)
+
+```{r ma1-simulation}
+ma1 <- arima.sim(n = 500, model = list(ma = 0.7))
+plot.ts(ma1, main = "MA(1) Process")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The MA(1) process depends on the current shock and one previous shock. It has short memory because shocks affect the process for a limited number of periods.
+
+</div>
+
+## ACF
+
+```{r acf-ma1}
+acf(ma1)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ACF usually cuts off after lag 1 for an MA(1) process. This reflects the short-lived nature of moving average dependence.
+
+</div>
+
+## PACF
+
+```{r pacf-ma1}
+pacf(ma1)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The PACF decays gradually. This is the opposite pattern of the AR(1) process.
+
+Key identification rule:
+
+- MA(q): ACF cuts off after lag q.
+- MA(q): PACF tails off gradually.
+
+</div>
+
+# Part E: Simulated ARMA(1,1)
+
+```{r arma11-simulation}
+arma11 <- arima.sim(
+  n = 500,
+  model = list(ar = 0.5, ma = 0.5)
+)
+
+plot.ts(arma11, main = "ARMA(1,1) Process")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ARMA(1,1) process combines autoregressive and moving average dependence. It contains both persistence from past values and dependence on past shocks.
+
+</div>
+
+## ACF and PACF
+
+```{r arma-acf-pacf}
+acf(arma11)
+pacf(arma11)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> For an ARMA process, neither the ACF nor the PACF cuts off sharply. Both often decay gradually.
+
+This makes ARMA identification more difficult than pure AR or pure MA identification.
+
+</div>
+
+# Part F: Real Financial Data
+
+Download Apple stock data.
+
+```{r apple-data}
+getSymbols("AAPL",
+           from = "2020-01-01",
+           to = "2024-12-31")
+
+prices <- Ad(AAPL)
+
+returns <- dailyReturn(
+  prices,
+  type = "log"
+)
+```
+
+## Plot Returns
+
+```{r plot-apple-returns}
+plot(returns,
+     main = "Apple Daily Log Returns")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Apple returns fluctuate around zero, with occasional large positive and negative movements. This is typical of daily financial returns.
+
+The plot may show periods of high and low volatility, but ARMA models focus primarily on the mean structure, not volatility clustering.
+
+</div>
+
+# Part G: ACF and PACF of Returns
+
+```{r acf-apple-returns}
+acf(returns)
+```
+
+```{r pacf-apple-returns}
+pacf(returns)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Financial returns often show weak autocorrelation. If most ACF and PACF spikes lie inside the confidence bands, this suggests that past returns do not strongly predict future returns.
+
+This is consistent with the weak-form Efficient Market Hypothesis.
+
+</div>
+
+# Part H: Fit AR(1)
+
+```{r fit-ar1}
+fit_ar1 <- arima(
+  returns,
+  order = c(1, 0, 0)
+)
+
+fit_ar1
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The AR(1) model estimates whether the previous day's return helps explain the current day's return.
+
+If the AR coefficient is small, this suggests weak persistence in returns. This is common in liquid financial markets.
+
+</div>
+
+# Part I: Fit MA(1)
+
+```{r fit-ma1}
+fit_ma1 <- arima(
+  returns,
+  order = c(0, 0, 1)
+)
+
+fit_ma1
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The MA(1) model estimates whether the previous shock helps explain the current return. In financial return data, MA effects are often small unless there are short-term market microstructure effects or temporary adjustment patterns.
+
+</div>
+
+# Part J: Fit ARMA(1,1)
+
+```{r fit-arma11}
+fit_arma11 <- arima(
+  returns,
+  order = c(1, 0, 1)
+)
+
+fit_arma11
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ARMA(1,1) model combines an AR effect and an MA effect. It is more flexible than AR(1) or MA(1), but it is not automatically better.
+
+Model comparison should be based on diagnostics and information criteria rather than complexity alone.
+
+</div>
+
+# Part K: Model Selection
+
+## AIC
+
+```{r aic-comparison}
+AIC(fit_ar1)
+AIC(fit_ma1)
+AIC(fit_arma11)
+```
+
+## BIC
+
+```{r bic-comparison}
+BIC(fit_ar1)
+BIC(fit_ma1)
+BIC(fit_arma11)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> AIC and BIC balance model fit against model complexity. Smaller values indicate a preferred model.
+
+BIC penalises complexity more strongly than AIC. Therefore, BIC may prefer simpler models when the improvement from additional parameters is small.
+
+</div>
+
+# Part L: Forecasting
+
+```{r forecast-arma, fig.width=9, fig.height=5}
+fc <- forecast(
+  fit_arma11,
+  h = 20
+)
+
+plot(fc)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Financial return forecasts from ARMA models are often close to zero. This reflects the weak predictability of returns.
+
+The forecast intervals are usually more informative than the point forecasts because they show the uncertainty around future returns.
+
+</div>
+
+# Part M: Residual Diagnostics
+
+## Residual Plot
+
+```{r residual-plot}
+plot(
+  residuals(fit_arma11),
+  main = "Residuals"
+)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The residual plot shows the part of the return series not explained by the ARMA model. Ideally, residuals should fluctuate randomly around zero.
+
+However, even when residuals show little autocorrelation, their volatility may still vary over time.
+
+</div>
+
+## Residual ACF
+
+```{r residual-acf}
+acf(
+  residuals(fit_arma11)
+)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> If the residual ACF has no significant spikes, the ARMA model has captured most of the linear mean dependence.
+
+This does not mean the model has captured volatility dynamics.
+
+</div>
+
+## Ljung-Box Test
+
+```{r ljung-box-residuals}
+Box.test(
+  residuals(fit_arma11),
+  type = "Ljung"
+)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> A large p-value suggests that residual autocorrelation is not statistically significant. This supports the adequacy of the mean equation.
+
+A small p-value suggests remaining serial correlation and may require a different mean model.
+
+</div>
+
+# Mini Project
+
+Choose one of:
+
+- MSFT
+- TSLA
+- AMZN
+- ^GSPC
+
+Tasks:
+
+1. Download data.
+2. Compute returns.
+3. Fit AR(1).
+4. Fit MA(1).
+5. Fit ARMA(1,1).
+6. Compare AIC and BIC.
+7. Forecast 20 periods ahead.
+8. Evaluate residuals.
+
+# Key Takeaways
+
+- ACF and PACF help identify model structure.
+- AR models exhibit PACF cutoffs.
+- MA models exhibit ACF cutoffs.
+- ARMA models combine both effects.
+- Financial returns often show weak serial dependence.
+- ARMA models describe mean dynamics but not volatility dynamics.
+- This limitation motivates ARCH and GARCH models.

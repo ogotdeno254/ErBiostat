@@ -1,0 +1,392 @@
+---
+title: "Practical 02: Stylized Facts of Financial Returns"
+subtitle: "Introduction to Financial Time Series Analysis"
+author: "STA 2420 Short Course"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    number_sections: true
+    df_print: paged
+    code_folding: show
+  pdf_document:
+    toc: true
+    number_sections: true
+---
+
+```{css, echo=FALSE}
+body {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+h1, h2, h3 {
+  font-weight: 700;
+}
+
+.main-container {
+  max-width: 1100px;
+}
+
+.insight {
+  border-left: 5px solid #2C3E50;
+  background: #F7F9FB;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.insight strong {
+  color: #2C3E50;
+}
+
+.exercise {
+  border-left: 5px solid #18BC9C;
+  background: #F4FFFC;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.warning {
+  border-left: 5px solid #E74C3C;
+  background: #FFF7F6;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+code {
+  border-radius: 4px;
+}
+
+pre {
+  border-radius: 8px;
+}
+```
+
+# Practical Overview
+
+One of the most important discoveries in financial econometrics is that financial returns exhibit several recurring statistical properties known as **stylized facts**.
+
+In this practical, you will investigate these stylized facts using historical S&P 500 data.
+
+# Learning Outcomes
+
+By the end of this practical, you should be able to:
+
+1. Download market index data.
+2. Compute log returns.
+3. Examine stationarity.
+4. Conduct Augmented Dickey-Fuller tests.
+5. Examine autocorrelation.
+6. Investigate volatility clustering.
+7. Assess heavy tails.
+8. Perform normality diagnostics.
+9. Interpret the implications for financial modelling.
+
+# Required Packages
+
+```{r load-packages, message=FALSE, warning=FALSE}
+library(quantmod)
+library(tseries)
+library(FinTS)
+library(moments)
+library(forecast)
+```
+
+# Downloading S&P 500 Data
+
+We use the S&P 500 Index.
+
+```{r download-data}
+getSymbols("^GSPC",
+           from = "1980-01-01",
+           to = Sys.Date())
+```
+
+Extract adjusted prices.
+
+```{r prices}
+sp500_prices <- Ad(GSPC)
+head(sp500_prices)
+```
+
+# Visualising the Price Series
+
+```{r plot-prices, fig.width=9, fig.height=5}
+plot(sp500_prices,
+     main = "S&P 500 Adjusted Prices",
+     ylab = "Index Level",
+     xlab = "Date")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The S&P 500 price series generally moves in levels and may display long-term growth, trend shifts and changing variability. This behaviour is typical of financial prices.
+
+The plot illustrates why raw financial prices are usually not modelled directly using stationary time series methods. The level of the index changes over time, and its variance may also change as the index grows.
+
+</div>
+
+# Calculating Log Returns
+
+Financial modelling is usually performed using returns.
+
+```{r log-returns}
+sp500_returns <- dailyReturn(
+  sp500_prices,
+  type = "log"
+)
+
+head(sp500_returns)
+```
+
+# Plotting Returns
+
+```{r plot-returns, fig.width=9, fig.height=5}
+plot(sp500_returns,
+     main = "S&P 500 Daily Log Returns",
+     ylab = "Log Return",
+     xlab = "Date")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The return series fluctuates around a central value close to zero. This is a key reason returns are preferred to prices in financial time series modelling.
+
+However, the magnitude of returns is not constant. Some periods show large movements, while other periods are relatively calm. This visual pattern is an early indication of volatility clustering.
+
+</div>
+
+# Stylized Fact 1: Non-Stationary Prices
+
+## Augmented Dickey-Fuller Test on Prices
+
+```{r adf-prices}
+adf.test(na.omit(as.numeric(sp500_prices)))
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The Augmented Dickey-Fuller test has the null hypothesis that the series has a unit root:
+
+\[
+H_0:\text{Series has a unit root}
+\]
+
+The alternative hypothesis is that the series is stationary:
+
+\[
+H_1:\text{Series is stationary}
+\]
+
+If the p-value is large, we fail to reject the null hypothesis. This means there is insufficient evidence that the price series is stationary. In financial data, this result is common because asset prices often trend and evolve through time.
+
+</div>
+
+# Stylized Fact 2: Stationary Returns
+
+## ADF Test on Returns
+
+```{r adf-returns}
+adf.test(na.omit(as.numeric(sp500_returns)))
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> For returns, the ADF test usually rejects the unit root null hypothesis. This indicates that returns are more likely to be stationary than prices.
+
+This finding supports the standard practice in financial econometrics: transform prices into returns before fitting time series models.
+
+</div>
+
+# Stylized Fact 3: Weak Autocorrelation
+
+## Autocorrelation Function
+
+```{r acf-returns, fig.width=8, fig.height=5}
+acf(sp500_returns,
+    main = "ACF of S&P 500 Returns")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ACF of returns typically shows that most autocorrelations are small and lie within the confidence bands. This suggests that past returns contain limited information about the direction of future returns.
+
+This result is consistent with weak-form market efficiency, where historical price information should not provide easy opportunities for abnormal profit.
+
+</div>
+
+# Stylized Fact 4: Volatility Clustering
+
+## Squared Returns
+
+```{r squared-returns}
+squared_returns <- sp500_returns^2
+```
+
+## ACF of Squared Returns
+
+```{r acf-squared, fig.width=8, fig.height=5}
+acf(squared_returns,
+    main = "ACF of Squared Returns")
+```
+
+## Absolute Returns
+
+```{r absolute-returns}
+absolute_returns <- abs(sp500_returns)
+```
+
+```{r acf-absolute, fig.width=8, fig.height=5}
+acf(absolute_returns,
+    main = "ACF of Absolute Returns")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Squared and absolute returns are simple proxies for volatility. If their ACF plots show significant autocorrelation, this indicates that volatility is persistent.
+
+This is one of the most important stylized facts of financial returns: even when returns are difficult to predict, volatility may be predictable.
+
+</div>
+
+# Ljung-Box Test
+
+## Returns
+
+```{r ljung-box-returns}
+Box.test(sp500_returns,
+         lag = 20,
+         type = "Ljung-Box")
+```
+
+## Squared Returns
+
+```{r ljung-box-squared}
+Box.test(squared_returns,
+         lag = 20,
+         type = "Ljung-Box")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The Ljung-Box test on returns examines whether there is linear autocorrelation in returns. A large p-value suggests little evidence of serial correlation in the mean.
+
+The Ljung-Box test on squared returns examines whether volatility is serially dependent. A small p-value indicates autocorrelation in squared returns and therefore evidence of volatility clustering.
+
+A common financial result is therefore:
+
+- returns are weakly autocorrelated;
+- squared returns are strongly autocorrelated.
+
+</div>
+
+# Stylized Fact 5: Heavy Tails
+
+Convert returns to a numeric vector.
+
+```{r return-vector}
+r <- na.omit(as.numeric(sp500_returns))
+```
+
+## Summary Statistics
+
+```{r summary-statistics}
+mean(r)
+sd(r)
+skewness(r)
+kurtosis(r)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Kurtosis measures tail thickness. The normal distribution has kurtosis equal to 3. If the sample kurtosis is greater than 3, the return distribution has heavier tails than the normal distribution.
+
+Heavy tails imply that extreme gains and losses occur more frequently than would be predicted by a normal model. This is very important for risk management because large losses are often driven by tail events.
+
+</div>
+
+# Histogram of Returns
+
+```{r histogram, fig.width=8, fig.height=5}
+hist(r,
+     breaks = 50,
+     main = "Histogram of S&P 500 Returns",
+     xlab = "Log Return")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The histogram shows the empirical shape of the return distribution. Financial return distributions are often sharply peaked around zero and have relatively long tails.
+
+This means that most days have small returns, but extreme movements occur more often than a normal distribution would suggest.
+
+</div>
+
+# QQ Plot
+
+```{r qqplot, fig.width=8, fig.height=5}
+qqnorm(r)
+qqline(r)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The QQ plot compares the empirical distribution of returns with a normal distribution. If returns were normally distributed, the points would lie close to the straight line.
+
+Deviations in the tails indicate non-normality and heavy-tailed behaviour. This supports the use of financial models that allow for non-normal innovations, such as Student-t errors in GARCH models.
+
+</div>
+
+# Stylized Fact 6: Volatility Clustering Visualisation
+
+```{r volatility-visual, fig.width=9, fig.height=5}
+plot(sp500_returns,
+     main = "Volatility Clustering in Returns",
+     ylab = "Log Return")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The return plot shows that large movements tend to occur in groups. This is volatility clustering.
+
+Economically, this happens because market uncertainty persists. After a major shock, investors continue reacting to new information, risk perceptions remain elevated and volatility remains high for some time.
+
+</div>
+
+# ARCH Effect Testing
+
+ARCH models were developed specifically to model changing volatility.
+
+Conduct an ARCH LM test.
+
+```{r arch-test}
+ArchTest(r, lags = 12)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ARCH LM test examines whether current volatility depends on past squared shocks. A small p-value indicates evidence of ARCH effects.
+
+If ARCH effects are present, a constant variance model is inadequate. This motivates the use of ARCH and GARCH models.
+
+</div>
+
+# Mini Project
+
+Repeat the entire analysis for one of:
+
+- Apple (AAPL)
+- Microsoft (MSFT)
+- Tesla (TSLA)
+- Amazon (AMZN)
+
+Compare your findings with those obtained for the S&P 500.
+
+# Key Takeaways
+
+You should now understand that:
+
+- Prices are usually non-stationary.
+- Returns are often stationary.
+- Returns exhibit weak autocorrelation.
+- Volatility is persistent.
+- Financial returns exhibit heavy tails.
+- ARCH effects are common.
+- These findings motivate ARCH and GARCH modelling.

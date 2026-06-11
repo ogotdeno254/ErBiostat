@@ -1,0 +1,559 @@
+---
+title: "Practical 05: Detecting Volatility and ARCH Effects"
+subtitle: "Introduction to Financial Time Series Analysis"
+author: "STA 2420 Short Course"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    number_sections: true
+    df_print: paged
+    code_folding: show
+  pdf_document:
+    toc: true
+    number_sections: true
+---
+
+```{css, echo=FALSE}
+body {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+h1, h2, h3 {
+  font-weight: 700;
+}
+
+.main-container {
+  max-width: 1100px;
+}
+
+.insight {
+  border-left: 5px solid #2C3E50;
+  background: #F7F9FB;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.insight strong {
+  color: #2C3E50;
+}
+
+.exercise {
+  border-left: 5px solid #18BC9C;
+  background: #F4FFFC;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.warning {
+  border-left: 5px solid #E74C3C;
+  background: #FFF7F6;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+code {
+  border-radius: 4px;
+}
+
+pre {
+  border-radius: 8px;
+}
+```
+
+# Practical Overview
+
+In Practical 04, we fitted AR, MA and ARMA models to financial returns. These models are useful for modelling the **conditional mean** of a return series.
+
+However, financial returns often exhibit time-varying volatility. This means that even when returns themselves are weakly autocorrelated, their squared or absolute values may show strong dependence.
+
+This practical introduces the detection of volatility clustering and ARCH effects.
+
+# Learning Outcomes
+
+By the end of this practical, you should be able to:
+
+1. Explain volatility clustering.
+2. Distinguish mean dependence from variance dependence.
+3. Plot squared and absolute returns.
+4. Use ACF plots to detect volatility persistence.
+5. Apply Ljung-Box tests to returns and squared returns.
+6. Apply Engle's ARCH LM test.
+7. Interpret evidence of ARCH effects.
+8. Explain why GARCH models are needed.
+
+# Required Packages
+
+```{r load-packages, message=FALSE, warning=FALSE}
+library(quantmod)
+library(PerformanceAnalytics)
+library(tseries)
+library(FinTS)
+library(forecast)
+library(moments)
+```
+
+# Part A: Download Financial Data
+
+We shall use S&P 500 data because it provides a broad market index and is commonly used in financial volatility studies.
+
+```{r download-data}
+getSymbols("^GSPC",
+           from = "1980-01-01",
+           to = Sys.Date())
+```
+
+Extract adjusted closing prices.
+
+```{r extract-prices}
+sp500_prices <- Ad(GSPC)
+head(sp500_prices)
+```
+
+# Part B: Compute Log Returns
+
+```{r compute-returns}
+sp500_returns <- dailyReturn(
+  sp500_prices,
+  type = "log"
+)
+
+head(sp500_returns)
+```
+
+Convert returns to a numeric vector.
+
+```{r numeric-returns}
+r <- na.omit(as.numeric(sp500_returns))
+```
+
+# Part C: Plot Prices and Returns
+
+## Price Series
+
+```{r plot-prices, fig.width=9, fig.height=5}
+plot(sp500_prices,
+     main = "S&P 500 Adjusted Closing Prices",
+     ylab = "Index level",
+     xlab = "Date")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The price series shows the long-run level of the S&P 500 index. It typically displays trends, cycles and changing levels, which are common in financial price data.
+
+This reinforces the need to analyse returns rather than raw price levels.
+
+</div>
+
+## Return Series
+
+```{r plot-returns, fig.width=9, fig.height=5}
+plot(sp500_returns,
+     main = "S&P 500 Daily Log Returns",
+     ylab = "Log return",
+     xlab = "Date")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The return series fluctuates around zero, but the size of fluctuations changes over time. Periods of large movements are often followed by further large movements.
+
+This is the visual signature of volatility clustering.
+
+</div>
+
+# Part D: Mean Dependence versus Variance Dependence
+
+Financial returns may show weak autocorrelation:
+
+\[
+Corr(r_t,r_{t-k}) \approx 0
+\]
+
+However, squared returns may show strong autocorrelation:
+
+\[
+Corr(r_t^2,r_{t-k}^2) > 0
+\]
+
+<div class="insight">
+<strong>Reading the output.</strong> Past returns may not strongly predict the direction of future returns, but past shocks may help predict the magnitude of future volatility.
+
+This distinction is central to financial time series analysis.
+
+</div>
+
+# Part E: ACF of Returns
+
+```{r acf-returns, fig.width=8, fig.height=5}
+acf(r,
+    main = "ACF of S&P 500 Log Returns")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ACF of returns usually shows weak serial correlation. If most spikes are within the confidence bands, the return series has little linear predictability.
+
+This supports the idea that predicting the direction of market returns is difficult.
+
+</div>
+
+# Part F: Squared Returns as a Volatility Proxy
+
+Squared returns are commonly used as a simple proxy for volatility.
+
+\[
+r_t^2
+\]
+
+```{r squared-returns}
+r_squared <- r^2
+```
+
+Plot squared returns.
+
+```{r plot-squared, fig.width=9, fig.height=5}
+plot(r_squared,
+     type = "l",
+     main = "Squared S&P 500 Returns",
+     ylab = "Squared return",
+     xlab = "Time index")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Squared returns highlight periods of unusually large market movements. Large spikes represent days with large positive or negative returns.
+
+Clusters of spikes indicate that volatility is persistent rather than randomly scattered through time.
+
+</div>
+
+## ACF of Squared Returns
+
+```{r acf-squared, fig.width=8, fig.height=5}
+acf(r_squared,
+    main = "ACF of Squared S&P 500 Returns")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> If the ACF of squared returns shows significant positive autocorrelation across several lags, this indicates volatility persistence.
+
+This means that high-volatility periods tend to be followed by high-volatility periods.
+
+</div>
+
+# Part G: Absolute Returns as a Volatility Proxy
+
+Absolute returns are another volatility proxy:
+
+\[
+|r_t|
+\]
+
+```{r absolute-returns}
+r_absolute <- abs(r)
+```
+
+```{r plot-absolute, fig.width=9, fig.height=5}
+plot(r_absolute,
+     type = "l",
+     main = "Absolute S&P 500 Returns",
+     ylab = "Absolute return",
+     xlab = "Time index")
+```
+
+## ACF of Absolute Returns
+
+```{r acf-absolute, fig.width=8, fig.height=5}
+acf(r_absolute,
+    main = "ACF of Absolute S&P 500 Returns")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Absolute returns provide a volatility proxy that is less sensitive to extreme values than squared returns.
+
+If both squared and absolute returns show persistence, the evidence for volatility clustering is stronger.
+
+</div>
+
+# Part H: Ljung-Box Test on Returns
+
+The Ljung-Box test examines whether a series is serially correlated.
+
+Hypotheses:
+
+\[
+H_0:\text{No autocorrelation up to lag }m
+\]
+
+\[
+H_1:\text{Autocorrelation exists up to lag }m
+\]
+
+```{r ljung-box-returns}
+Box.test(r,
+         lag = 20,
+         type = "Ljung-Box")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> This test evaluates whether returns are autocorrelated up to lag 20. A large p-value suggests little evidence of serial correlation in returns.
+
+This is common in financial markets and supports weak return predictability.
+
+</div>
+
+# Part I: Ljung-Box Test on Squared Returns
+
+```{r ljung-box-squared}
+Box.test(r_squared,
+         lag = 20,
+         type = "Ljung-Box")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> This test evaluates whether squared returns are autocorrelated. A small p-value indicates that squared returns are serially dependent.
+
+This provides statistical evidence of volatility clustering.
+
+</div>
+
+# Part J: Comparing Mean and Variance Dependence
+
+Create a simple comparison table.
+
+```{r comparison-table}
+lb_returns <- Box.test(r, lag = 20, type = "Ljung-Box")
+lb_squared <- Box.test(r_squared, lag = 20, type = "Ljung-Box")
+
+comparison_table <- data.frame(
+  Series = c("Returns", "Squared Returns"),
+  Test_Statistic = c(lb_returns$statistic, lb_squared$statistic),
+  P_Value = c(lb_returns$p.value, lb_squared$p.value)
+)
+
+comparison_table
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> A typical financial result is that returns have weak autocorrelation, while squared returns have strong autocorrelation.
+
+This means the mean may be difficult to predict, but the variance is predictable. This is precisely why volatility models are useful.
+
+</div>
+
+# Part K: Engle's ARCH LM Test
+
+ARCH stands for **Autoregressive Conditional Heteroscedasticity**.
+
+The ARCH LM test examines whether current volatility depends on past squared shocks.
+
+Hypotheses:
+
+\[
+H_0:\text{No ARCH effects}
+\]
+
+\[
+H_1:\text{ARCH effects are present}
+\]
+
+```{r arch-test}
+ArchTest(r,
+         lags = 12)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> A small p-value leads to rejection of the null hypothesis of no ARCH effects. This means that past shocks help explain current volatility.
+
+If ARCH effects are present, constant-variance models are inadequate and ARCH/GARCH-type models should be considered.
+
+</div>
+
+# Part L: Fitting a Mean Model Before ARCH Testing
+
+Often, ARCH tests are applied to residuals from a mean model.
+
+Fit an ARMA(1,1) model.
+
+```{r fit-arma}
+fit_arma <- arima(
+  r,
+  order = c(1, 0, 1)
+)
+
+fit_arma
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The ARMA model attempts to capture linear dependence in the conditional mean of returns. Once the mean equation is fitted, we examine the residuals to determine whether volatility dynamics remain.
+
+Extract residuals.
+
+</div>
+
+```{r arma-residuals}
+arma_resid <- residuals(fit_arma)
+```
+
+# Part M: Residual Diagnostics
+
+## Residual Plot
+
+```{r residual-plot, fig.width=9, fig.height=5}
+plot(arma_resid,
+     type = "l",
+     main = "ARMA(1,1) Residuals",
+     ylab = "Residual")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The residuals represent the part of returns not explained by the ARMA mean model. If the residuals still display volatility clustering, then the ARMA model has not captured the variance dynamics.
+
+</div>
+
+## ACF of Residuals
+
+```{r residual-acf, fig.width=8, fig.height=5}
+acf(arma_resid,
+    main = "ACF of ARMA Residuals")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> If the residual ACF shows no strong autocorrelation, the mean model may be adequate.
+
+However, this does not imply that the variance is constant.
+
+</div>
+
+## ACF of Squared Residuals
+
+```{r squared-residual-acf, fig.width=8, fig.height=5}
+acf(arma_resid^2,
+    main = "ACF of Squared ARMA Residuals")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Significant autocorrelation in squared residuals indicates remaining volatility dependence. This suggests that the mean model alone is insufficient.
+
+</div>
+
+# Part N: ARCH Test on ARMA Residuals
+
+```{r arch-test-residuals}
+ArchTest(arma_resid,
+         lags = 12)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> If the ARCH test on residuals is significant, then the fitted ARMA model has not removed conditional heteroscedasticity.
+
+This motivates a variance equation such as:
+
+\[
+\sigma_t^2 = \omega + \alpha_1\epsilon_{t-1}^2
+\]
+
+or more generally:
+
+\[
+\sigma_t^2 = \omega + \sum_{i=1}^{q}\alpha_i\epsilon_{t-i}^2
+\]
+
+</div>
+
+# Part O: Visualising Volatility Clustering
+
+```{r volatility-clustering-visual, fig.width=9, fig.height=6}
+par(mfrow = c(2, 1))
+
+plot(r,
+     type = "l",
+     main = "S&P 500 Log Returns",
+     ylab = "Return")
+
+plot(r_squared,
+     type = "l",
+     main = "Squared Returns as Volatility Proxy",
+     ylab = "Squared return")
+
+par(mfrow = c(1, 1))
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The first plot shows the return series, while the second plot emphasises large movements by squaring returns.
+
+Clusters in the squared return plot show that volatility is not constant. This violates the homoscedasticity assumption and motivates volatility models.
+
+</div>
+
+# Part P: Why ARMA Models Are Not Enough
+
+ARMA models focus on the conditional mean:
+
+\[
+E(r_t|\mathcal{F}_{t-1})
+\]
+
+Volatility models focus on the conditional variance:
+
+\[
+Var(r_t|\mathcal{F}_{t-1})
+\]
+
+<div class="insight">
+<strong>Reading the output.</strong> A financial return series may have little predictability in the mean but strong predictability in the variance.
+
+This is why ARCH and GARCH models are central to financial time series analysis.
+
+</div>
+
+# Practical Exercise
+
+Repeat the ARCH-effect analysis for Apple stock.
+
+```{r apple-exercise, eval=FALSE}
+getSymbols("AAPL",
+           from = "2010-01-01",
+           to = Sys.Date())
+
+aapl_prices <- Ad(AAPL)
+
+aapl_returns <- dailyReturn(
+  aapl_prices,
+  type = "log"
+)
+
+aapl_r <- na.omit(as.numeric(aapl_returns))
+
+acf(aapl_r)
+acf(aapl_r^2)
+
+Box.test(aapl_r, lag = 20, type = "Ljung-Box")
+Box.test(aapl_r^2, lag = 20, type = "Ljung-Box")
+
+ArchTest(aapl_r, lags = 12)
+```
+
+# Mini Report Task
+
+Repeat the same analysis for two assets and compare evidence of volatility clustering and ARCH effects.
+
+# Key Takeaways
+
+In this practical, you learned that:
+
+- Financial returns often show weak autocorrelation.
+- Squared and absolute returns often show strong autocorrelation.
+- This indicates volatility clustering.
+- Ljung-Box tests can detect autocorrelation in returns and squared returns.
+- Engle's ARCH LM test formally detects ARCH effects.
+- ARMA models may model the mean but fail to model volatility.
+- ARCH and GARCH models are needed when variance is time-varying.

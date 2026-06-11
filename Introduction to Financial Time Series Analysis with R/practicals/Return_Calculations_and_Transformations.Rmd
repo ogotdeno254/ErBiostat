@@ -1,0 +1,501 @@
+---
+title: "Practical 03: Return Calculations and Financial Data Transformations"
+subtitle: "Introduction to Financial Time Series Analysis"
+author: "STA 2420 Short Course"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_depth: 3
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    number_sections: true
+    df_print: paged
+    code_folding: show
+  pdf_document:
+    toc: true
+    number_sections: true
+---
+
+```{css, echo=FALSE}
+body {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+h1, h2, h3 {
+  font-weight: 700;
+}
+
+.main-container {
+  max-width: 1100px;
+}
+
+.insight {
+  border-left: 5px solid #2C3E50;
+  background: #F7F9FB;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.insight strong {
+  color: #2C3E50;
+}
+
+.exercise {
+  border-left: 5px solid #18BC9C;
+  background: #F4FFFC;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+.warning {
+  border-left: 5px solid #E74C3C;
+  background: #FFF7F6;
+  padding: 0.9rem 1rem;
+  margin: 1rem 0 1.3rem 0;
+  border-radius: 0.25rem;
+}
+
+code {
+  border-radius: 4px;
+}
+
+pre {
+  border-radius: 8px;
+}
+```
+
+# Practical Overview
+
+Returns are the fundamental building blocks of financial time series analysis.
+
+In this practical, you will learn how to compute, compare and interpret:
+
+- arithmetic returns,
+- geometric or log returns,
+- multi-period returns,
+- cumulative returns,
+- compounded growth.
+
+# Learning Outcomes
+
+By the end of this practical, you should be able to:
+
+1. Compute arithmetic returns.
+2. Compute geometric returns.
+3. Explain the difference between the two measures.
+4. Calculate multi-period returns.
+5. Calculate cumulative returns.
+6. Understand compounding.
+7. Interpret return transformations used in financial modelling.
+
+# Required Packages
+
+```{r load-packages, message=FALSE, warning=FALSE}
+library(quantmod)
+library(PerformanceAnalytics)
+library(tidyverse)
+```
+
+# Download Apple Data
+
+```{r download-data}
+getSymbols("AAPL",
+           from = "2020-01-01",
+           to = "2024-12-31")
+
+prices <- Ad(AAPL)
+head(prices)
+```
+
+# Visualising Prices
+
+```{r plot-prices, fig.width=8, fig.height=5}
+plot(prices,
+     main = "Apple Adjusted Closing Prices",
+     ylab = "Price")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The price series shows the level of Apple's adjusted closing price through time. Price levels are useful for understanding investment value, but they are usually not the best input for statistical modelling because they often trend and are non-stationary.
+
+This motivates transforming prices into returns.
+
+</div>
+
+# Arithmetic Returns
+
+Arithmetic returns measure percentage change between two consecutive periods.
+
+\[
+R_t=\frac{P_t-P_{t-1}}{P_{t-1}}
+\]
+
+```{r arithmetic-returns}
+arith_returns <- dailyReturn(
+  prices,
+  type = "arithmetic"
+)
+
+head(arith_returns)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Arithmetic returns are intuitive because they measure the direct percentage gain or loss from one period to the next. For example, an arithmetic return of 0.05 means the asset gained 5% during that period.
+
+They are especially useful for portfolio performance reporting and simple investment interpretation.
+
+</div>
+
+# Manual Calculation
+
+Select two consecutive prices.
+
+```{r first-two-prices}
+head(prices, 2)
+```
+
+Suppose:
+
+\[
+P_{t-1}=100
+\]
+
+\[
+P_t=108
+\]
+
+Then:
+
+\[
+R_t=\frac{108-100}{100}=0.08
+\]
+
+or
+
+\[
+8\%
+\]
+
+<div class="insight">
+<strong>Reading the output.</strong> The asset increased by 8% from the first period to the second period. This interpretation is direct and easy to communicate.
+
+</div>
+
+# Geometric or Log Returns
+
+Log returns are defined as:
+
+\[
+r_t=\log\left(\frac{P_t}{P_{t-1}}\right)
+\]
+
+```{r log-returns}
+log_returns <- dailyReturn(
+  prices,
+  type = "log"
+)
+
+head(log_returns)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Log returns represent continuously compounded returns. They are heavily used in financial modelling because they are additive through time and often behave more conveniently in statistical models.
+
+For daily data, arithmetic and log returns are usually very close, but the difference grows when returns are large.
+
+</div>
+
+# Comparing Arithmetic and Log Returns
+
+```{r comparison-table}
+comparison <- data.frame(
+  Arithmetic = head(as.numeric(arith_returns), 20),
+  Log = head(as.numeric(log_returns), 20)
+)
+
+comparison
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The two columns should be very similar because daily returns are typically small. This illustrates the approximation:
+
+\[
+\log(1+R_t) \approx R_t
+\]
+
+When returns are small, either measure may give similar practical results. However, log returns are often preferred in modelling because of their mathematical properties.
+
+</div>
+
+# Visual Comparison
+
+```{r visual-comparison, fig.width=8, fig.height=5}
+plot(arith_returns,
+     col = "blue",
+     main = "Arithmetic vs Log Returns")
+
+lines(log_returns,
+      col = "red")
+
+legend("topright",
+       legend = c("Arithmetic", "Log"),
+       col = c("blue", "red"),
+       lty = 1)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The two lines usually overlap closely. Visible differences tend to occur during periods of large market movements.
+
+This confirms that the difference between return measures is small for ordinary daily movements but becomes more important during extreme events.
+
+</div>
+
+# Distribution of Returns
+
+## Arithmetic Returns
+
+```{r histogram-arithmetic, fig.width=8, fig.height=5}
+hist(arith_returns,
+     breaks = 40,
+     main = "Arithmetic Returns",
+     xlab = "Return")
+```
+
+## Log Returns
+
+```{r histogram-log, fig.width=8, fig.height=5}
+hist(log_returns,
+     breaks = 40,
+     main = "Log Returns",
+     xlab = "Return")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The histograms usually have a similar shape. They are often centered close to zero and may display heavy tails.
+
+This reinforces the idea that financial returns are not always well represented by a normal distribution, especially in the tails.
+
+</div>
+
+# Multi-Period Arithmetic Returns
+
+Suppose returns over three periods are:
+
+\[
+R_1,R_2,R_3
+\]
+
+The cumulative arithmetic return is:
+
+\[
+(1+R_1)(1+R_2)(1+R_3)-1
+\]
+
+Example:
+
+```{r multi-period-arithmetic}
+returns_example <- c(0.05, 0.02, -0.01)
+
+prod(1 + returns_example) - 1
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Multi-period arithmetic returns are obtained by compounding gross returns. They should not be calculated by simply adding single-period arithmetic returns.
+
+This is because investment growth is multiplicative, not additive.
+
+</div>
+
+# Additivity Problem
+
+Arithmetic returns cannot be added directly.
+
+Incorrect:
+
+\[
+R_1+R_2+R_3
+\]
+
+Correct:
+
+\[
+(1+R_1)(1+R_2)(1+R_3)-1
+\]
+
+<div class="insight">
+<strong>Reading the output.</strong> The non-additivity of arithmetic returns makes them less convenient in time series modelling, especially when aggregating returns over many periods.
+
+</div>
+
+# Multi-Period Log Returns
+
+One major advantage of log returns is:
+
+\[
+D=\sum_{t=1}^{n}r_t
+\]
+
+Log returns are additive through time.
+
+Example:
+
+```{r multi-period-log}
+log_example <- c(0.04, 0.03, -0.01)
+
+sum(log_example)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The total log return over several periods is the sum of the individual log returns. This property makes log returns attractive for modelling and forecasting.
+
+</div>
+
+# Verifying Additivity
+
+```{r verify-additivity}
+prices_demo <- c(100, 110, 120, 115)
+
+log_rets <- diff(log(prices_demo))
+
+sum(log_rets)
+```
+
+Compare with:
+
+```{r verify-total-log-return}
+log(115/100)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The two values are identical. This confirms that adding single-period log returns gives the total log return over the full period.
+
+</div>
+
+# Cumulative Returns
+
+## Arithmetic
+
+```{r cumulative-arithmetic}
+cum_arith <- cumprod(1 + arith_returns) - 1
+```
+
+## Log
+
+```{r cumulative-log}
+cum_log <- cumsum(log_returns)
+```
+
+# Visualising Growth
+
+```{r plot-cumulative-arithmetic, fig.width=8, fig.height=5}
+plot(cum_arith,
+     main = "Cumulative Arithmetic Returns",
+     ylab = "Growth")
+```
+
+```{r plot-cumulative-log, fig.width=8, fig.height=5}
+plot(exp(cum_log) - 1,
+     main = "Growth from Log Returns",
+     ylab = "Growth")
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Both plots show the cumulative growth of an investment in Apple over the sample period. The log-return growth is converted back into a comparable simple-return scale using the exponential transformation.
+
+Cumulative return plots are useful because they translate daily return fluctuations into long-term investment performance.
+
+</div>
+
+# Continuous Compounding
+
+Log returns correspond to continuous compounding.
+
+\[
+FV=PV e^{rt}
+\]
+
+Example:
+
+```{r continuous-compounding}
+1000 * exp(0.08 * 1)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> The result is the future value of an investment of 1000 earning an 8% continuously compounded return for one year.
+
+Continuous compounding is mathematically convenient and is widely used in theoretical finance.
+
+</div>
+
+# Annualisation
+
+Suppose average daily log return is:
+
+```{r mean-daily}
+mean_daily <- mean(log_returns)
+
+mean_daily
+```
+
+Annualised return:
+
+```{r annualised-return}
+252 * mean_daily
+```
+
+Annualised volatility:
+
+```{r annualised-volatility}
+sqrt(252) * sd(log_returns)
+```
+
+<div class="insight">
+<strong>Reading the output.</strong> Annualisation converts daily return and volatility into yearly equivalents. The daily mean is multiplied by 252 because there are approximately 252 trading days in a year.
+
+Volatility is multiplied by the square root of 252 because standard deviation scales with the square root of time.
+
+</div>
+
+# Practical Exercise
+
+Download Microsoft stock data and repeat the analysis.
+
+```{r microsoft-exercise, eval=FALSE}
+getSymbols("MSFT",
+           from = "2020-01-01",
+           to = "2024-12-31")
+```
+
+Tasks:
+
+1. Compute arithmetic returns.
+2. Compute log returns.
+3. Compare distributions.
+4. Plot cumulative returns.
+
+# Mini Project
+
+Using two assets of your choice:
+
+1. Compare arithmetic returns.
+2. Compare log returns.
+3. Compare cumulative growth.
+4. Compare volatility.
+5. Recommend which asset would be preferred by:
+   - a risk-averse investor;
+   - a risk-seeking investor.
+
+# Key Takeaways
+
+- Returns transform non-stationary prices into more manageable series.
+- Arithmetic returns are intuitive but not additive.
+- Log returns are additive and mathematically convenient.
+- Compounding is central to investment growth.
+- Financial modelling frequently relies on log returns.
